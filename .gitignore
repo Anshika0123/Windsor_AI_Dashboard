@@ -1,0 +1,40 @@
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+**/venv/
+**/.venv/
+**/node_modules/
+**/dist/
+**/__pycache__/
+*.pyc
+
+# Backend security
+backend/.env
+backend/venv/
+backend/__pycache__/
+backend/control_system.db
+backend/*.backup
+backend/*.backup*
+backend/*.bak
+backend/app_backup*.py
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Diagnostic files
+MASTER_DIAGNOSTIC_REPORT.txt
+instagram_fields.json
+
+# Old backup files
+*.backup
+*.backup*
+*.before_*
+*.bak
+
+# Frontend backup files
+frontend/src/*.backup
+frontend/src/*.before-*
