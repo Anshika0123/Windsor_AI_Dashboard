@@ -27,7 +27,7 @@ const platforms = [
     name: 'Facebook',
     short: 'FB',
     color: '#3984EE',
-    datasource: 'facebook'
+    datasource: 'facebook_organic'
   },
   {
     id: 'linkedin',
@@ -151,8 +151,13 @@ function App() {
   const [datePreset, setDatePreset] = useState('last_30d');
 
   const [rows, setRows] = useState([]);
+  const [posts, setPosts] = useState([]);
+  const [analyticsRows, setAnalyticsRows] = useState([]);
+  const [apiComments, setApiComments] = useState([]);
+  const [summary, setSummary] = useState(null);
   const [fields, setFields] = useState([]);
   const [search, setSearch] = useState('');
+  const [overviewTab, setOverviewTab] = useState('all');
 
   const [activePage, setActivePage] = useState('Overview');
 
@@ -188,14 +193,19 @@ function App() {
   // DERIVED DATA
   // ----------------------------------------
 
-  const currentAccounts = accounts.filter(account =>
-    String(account.datasource || '').toLowerCase() ===
-    (platform === 'linkedin' ? 'linkedin_organic' : platform)
-  );
-
   const selectedPlatform = platforms.find(
     item => item.id === platform
   ) || platforms[0];
+
+  function platformDatasource(targetPlatform = platform) {
+    const match = platforms.find(item => item.id === targetPlatform);
+    return match ? match.datasource : targetPlatform;
+  }
+
+  const currentAccounts = accounts.filter(account =>
+    String(account.datasource || '').toLowerCase() ===
+    platformDatasource(platform)
+  );
 
   const filteredRows = useMemo(() =>
     rows.filter(row =>
@@ -207,8 +217,9 @@ function App() {
   const metrics = useMemo(() => [
     {
       label: 'Likes / Reactions',
-      value: calculateMetric(rows, [
+      value: summary?.likes ?? calculateMetric(rows, [
         'media_like_count',
+        'post_reactions_total',
         'like_count',
         'likes',
         'reactions'
@@ -218,28 +229,31 @@ function App() {
     },
     {
       label: 'Comments',
-      value: calculateMetric(rows, [
+      value: summary?.comments ?? calculateMetric(rows, [
         'media_comments_count',
+        'post_comments_total',
         'comment_count',
-        'comments'
+        'comments',
+        'post_activity_by_action_type_comment'
       ]),
       icon: MessageCircle,
       color: 'blue'
     },
     {
       label: 'Shares / Reposts',
-      value: calculateMetric(rows, [
+      value: summary?.shares ?? calculateMetric(rows, [
         'media_shares',
         'share_count',
         'shares',
-        'reposts'
+        'reposts',
+        'post_activity_by_action_type_share'
       ]),
       icon: Share2,
       color: 'purple'
     },
     {
       label: 'Reach / Impressions',
-      value: calculateMetric(rows, [
+      value: summary?.reach_impressions ?? calculateMetric(rows, [
         'media_reach',
         'impressions',
         'reach'
@@ -247,7 +261,7 @@ function App() {
       icon: Eye,
       color: 'green'
     }
-  ], [rows]);
+  ], [rows, summary]);
 
   // ----------------------------------------
   // COMMON API FUNCTION
@@ -286,18 +300,26 @@ function App() {
   // WINDSOR ACCOUNTS
   // ----------------------------------------
 
-  function platformDatasource() {
-    return platform === 'linkedin'
-      ? 'linkedin_organic'
-      : platform;
+  function selectPlatform(nextPlatform) {
+    const ds = platformDatasource(nextPlatform);
+    const matching = accounts.find(account =>
+      String(account.datasource || '').toLowerCase() === ds
+    );
+    setPlatform(nextPlatform);
+    setAccountId(
+      matching
+        ? String(matching.account_id || matching.id || '')
+        : ''
+    );
   }
 
-  async function loadAccounts() {
+  async function loadAccounts(forceRefresh = false) {
     setAccountLoading(true);
     setError('');
 
     try {
-      const body = await apiRequest('/accounts');
+      const suffix = forceRefresh ? '?refresh=1' : '';
+      const body = await apiRequest(`/accounts${suffix}`);
 
       const list = Array.isArray(body.accounts)
         ? body.accounts
@@ -336,7 +358,7 @@ function App() {
   // WINDSOR SOCIAL DATA
   // ----------------------------------------
 
-  async function loadData() {
+  async function loadData(forceRefresh = false) {
     setLoading(true);
     setError('');
 
@@ -349,13 +371,12 @@ function App() {
         query.set('account_id', accountId);
       }
 
-      const [dataResponse, fieldsResponse] = await Promise.all([
-        fetch(`${API}/data/${platform}?${query}`),
-        fetch(`${API}/fields/${platform}`)
-      ]);
+      if (forceRefresh) {
+        query.set('refresh', '1');
+      }
 
+      const dataResponse = await fetch(`${API}/data/${platform}?${query}`);
       const dataBody = await dataResponse.json();
-      const fieldsBody = await fieldsResponse.json();
 
       if (!dataResponse.ok) {
         throw new Error(
@@ -372,22 +393,18 @@ function App() {
           : [];
 
       setRows(actualRows);
+      setPosts(Array.isArray(dataBody.posts) ? dataBody.posts : []);
+      setAnalyticsRows(Array.isArray(dataBody.analytics) ? dataBody.analytics : []);
+      setApiComments(Array.isArray(dataBody.comments) ? dataBody.comments : []);
+      setSummary(dataBody.summary || null);
 
       setFields(
         Array.isArray(dataBody.fields)
           ? dataBody.fields
           : Array.isArray(dataBody.requested_fields)
             ? dataBody.requested_fields
-            : Array.isArray(fieldsBody.fields)
-              ? fieldsBody.fields
-              : []
+            : []
       );
-
-      if (!fieldsResponse.ok && fieldsBody.error) {
-        setError(
-          `Data loaded. Field catalog warning: ${fieldsBody.error}`
-        );
-      }
 
       setStatus(
         `Live Windsor API response received · ${actualRows.length} record(s)`
@@ -395,6 +412,10 @@ function App() {
 
     } catch (err) {
       setRows([]);
+      setPosts([]);
+      setAnalyticsRows([]);
+      setApiComments([]);
+      setSummary(null);
       setFields([]);
       setError(err.message);
       setStatus('Unable to retrieve live data');
@@ -671,6 +692,15 @@ function App() {
 
   useEffect(() => {
     if (!accountLoading) {
+      if (
+        accountId &&
+        currentAccounts.length > 0 &&
+        !currentAccounts.some(
+          acc => String(acc.account_id || acc.id || '') === String(accountId)
+        )
+      ) {
+        return;
+      }
       loadData();
     }
   }, [platform, accountId, datePreset, accountLoading]);
@@ -692,71 +722,81 @@ function App() {
   // FILTER POST RECORDS
   // ----------------------------------------
 
-  const postRows = useMemo(() =>
-    filteredRows.filter(row => {
-      const hasValue = keys => keys.some(key =>
-        row[key] !== null &&
-        row[key] !== undefined &&
-        String(row[key]).trim() !== ''
-      );
+  const sortedLiveRows = useMemo(() => {
+    const scoreRow = row => {
+      let score = 0;
+      if (row.post_id || row.media_id || row.share_id || row.ugc_post_id) score += 100;
+      if (row.comment_id || row.comment_text) score += 80;
+      for (const [k, v] of Object.entries(row)) {
+        if (k === '_account' || k === '_windsor_level' || k === 'date' || k === 'account_id' || k === 'account_name' || k === 'username' || k === 'name') continue;
+        if (v !== null && v !== undefined && v !== '' && v !== 0 && v !== 0.0) {
+          score += 1;
+        }
+      }
+      return score;
+    };
 
-      const hasPostId = hasValue([
-        'media_id',
-        'post_id',
-        'share_id',
-        'ugc_post_id',
-        'video_post_id',
-        'story_id'
-      ]);
+    return [...filteredRows].sort((a, b) => {
+      const diff = scoreRow(b) - scoreRow(a);
+      if (diff !== 0) return diff;
+      const dateA = String(a.post_created_time || a.created_time || a.timestamp || a.date || '');
+      const dateB = String(b.post_created_time || b.created_time || b.timestamp || b.date || '');
+      return dateB.localeCompare(dateA);
+    });
+  }, [filteredRows]);
 
-      const hasPostLink = hasValue([
-        'permalink_url',
-        'media_permalink',
-        'share_url',
-        'url',
-        'reels_permalink_url',
-        'video_permalink_url'
-      ]);
+  const postRows = useMemo(() => {
+    const base = posts.length
+      ? posts
+      : filteredRows.filter(row => {
+          const hasValue = keys => keys.some(key =>
+            row[key] !== null &&
+            row[key] !== undefined &&
+            String(row[key]).trim() !== ''
+          );
+          return hasValue([
+            'media_id', 'post_id', 'share_id', 'ugc_post_id',
+            'permalink_url', 'media_permalink', 'share_url'
+          ]);
+        });
 
-      const hasPostContent = hasValue([
-        'media_caption',
-        'post_message',
-        'post_message_oneline',
-        'share_text',
-        'post_text',
-        'post_content',
-        'share_title',
-        'description'
-      ]);
+    if (!search.trim()) return base;
+    const term = search.toLowerCase();
+    return base.filter(item =>
+      JSON.stringify(item).toLowerCase().includes(term)
+    );
+  }, [posts, filteredRows, search]);
 
-      return hasPostId ||
-        hasPostLink ||
-        (
-          hasPostContent &&
-          hasValue([
-            'created_time',
-            'post_created_time',
-            'share_published_time',
-            'timestamp',
-            'date'
-          ])
-        );
-    }),
-    [filteredRows]
-  );
+  const filteredAnalyticsRows = useMemo(() => {
+    const base = analyticsRows.length ? analyticsRows : filteredRows;
+    if (!search.trim()) return base;
+    const term = search.toLowerCase();
+    return base.filter(row =>
+      JSON.stringify(row).toLowerCase().includes(term)
+    );
+  }, [analyticsRows, filteredRows, search]);
 
   // ----------------------------------------
   // FILTER COMMENT RECORDS
   // ----------------------------------------
 
-  const commentRows = useMemo(() =>
-    filteredRows.filter(row =>
-      Object.keys(row).some(key =>
-        /comment_text|comment_message|commenter_name|comment_author/i.test(key)
-      )
-    ),
-    [filteredRows]
-  );
+  const commentRows = useMemo(() => {
+    const base = apiComments.length
+      ? apiComments
+      : filteredRows.filter(row =>
+          Object.keys(row).some(key =>
+            /comment_text|comment_message|commenter_name|comment_author/i.test(key) &&
+            row[key] !== null &&
+            row[key] !== undefined &&
+            String(row[key]).trim() !== ''
+          )
+        );
+    if (!search.trim()) return base;
+    const term = search.toLowerCase();
+    return base.filter(row =>
+      JSON.stringify(row).toLowerCase().includes(term)
+    );
+  }, [apiComments, filteredRows, search]);
 
   // ----------------------------------------
   // TABLE RENDERING
@@ -794,7 +834,13 @@ function App() {
           <thead>
             <tr>
               {keys.map(key => (
-                <th key={key}>{pretty(key)}</th>
+                <th key={key}>
+                  {key === '_account'
+                    ? 'Account'
+                    : key === '_windsor_level'
+                      ? 'Windsor Level'
+                      : pretty(key)}
+                </th>
               ))}
             </tr>
           </thead>
@@ -804,6 +850,22 @@ function App() {
               <tr key={index}>
                 {keys.map(key => {
                   const cell = row[key];
+
+                  if (key === '_account' && cell && typeof cell === 'object') {
+                    return (
+                      <td key={key}>
+                        {cell.account_name || cell.account_id || 'N/A'}
+                      </td>
+                    );
+                  }
+
+                  if (key === '_windsor_level' && cell) {
+                    return (
+                      <td key={key}>
+                        <span className="post-badge">{String(cell)}</span>
+                      </td>
+                    );
+                  }
 
                   const stringValue =
                     typeof cell === 'object' && cell !== null
@@ -882,7 +944,11 @@ function App() {
             <section className="data-panel">
               <div className="panel-heading">
                 <div>
-                  <span className="eyebrow">LIVE API RECORDS</span>
+                  <span className="eyebrow">
+                    {activePage === 'Overview'
+                      ? 'LIVE API RECORDS'
+                      : 'DAILY ANALYTICS RECORDS'}
+                  </span>
 
                   <h2>
                     {activePage === 'Overview'
@@ -891,7 +957,9 @@ function App() {
                   </h2>
 
                   <p>
-                    {filteredRows.length} actual record(s) returned by Windsor.ai
+                    {activePage === 'Overview'
+                      ? `${sortedLiveRows.length} live record(s) · ${postRows.length} post(s) · ${filteredAnalyticsRows.length} analytics row(s)`
+                      : `${filteredAnalyticsRows.length} daily analytics record(s) returned by Windsor.ai`}
                   </p>
                 </div>
 
@@ -908,10 +976,23 @@ function App() {
 
                   <button
                     className="icon-button"
-                    onClick={() =>
-                      downloadCSV(filteredRows)
+                    onClick={() => {
+                      const exportRows = activePage === 'Overview'
+                        ? (overviewTab === 'posts'
+                            ? postRows
+                            : overviewTab === 'analytics'
+                              ? filteredAnalyticsRows
+                              : overviewTab === 'comments'
+                                ? commentRows
+                                : sortedLiveRows)
+                        : filteredAnalyticsRows;
+                      downloadCSV(exportRows);
+                    }}
+                    disabled={
+                      activePage === 'Overview'
+                        ? !sortedLiveRows.length
+                        : !filteredAnalyticsRows.length
                     }
-                    disabled={!filteredRows.length}
                     title="Export CSV"
                   >
                     <Download size={17}/>
@@ -919,7 +1000,45 @@ function App() {
                 </div>
               </div>
 
-              {renderTable(filteredRows)}
+              {activePage === 'Overview' && (
+                <div className="overview-tabs">
+                  {[
+                    ['all', `All Live Records (${sortedLiveRows.length})`],
+                    ['posts', `Posts (${postRows.length})`],
+                    ['analytics', `Daily Analytics (${filteredAnalyticsRows.length})`],
+                    ['comments', `Comments (${commentRows.length})`]
+                  ].map(([tabKey, tabLabel]) => (
+                    <button
+                      key={tabKey}
+                      type="button"
+                      className={`tab-pill ${overviewTab === tabKey ? 'active' : ''}`}
+                      onClick={() => setOverviewTab(tabKey)}
+                    >
+                      {tabLabel}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {summary?.account_media_count &&
+                summary.account_media_count > postRows.length && (
+                  <p className="honest-note">
+                    Account reports {summary.account_media_count} total published posts,
+                    while Windsor.ai API currently returned {postRows.length} synced post(s).
+                  </p>
+                )}
+
+              {activePage === 'Overview'
+                ? renderTable(
+                    overviewTab === 'posts'
+                      ? postRows
+                      : overviewTab === 'analytics'
+                        ? filteredAnalyticsRows
+                        : overviewTab === 'comments'
+                          ? commentRows
+                          : sortedLiveRows
+                  )
+                : renderTable(filteredAnalyticsRows)}
             </section>
           </>
         );
@@ -981,7 +1100,7 @@ function App() {
                     <button
                       className="text-button"
                       onClick={() => {
-                        setPlatform(item.id);
+                        selectPlatform(item.id);
                         setActivePage('Overview');
                       }}
                     >
@@ -1000,20 +1119,118 @@ function App() {
             <div className="panel-heading">
               <div>
                 <span className="eyebrow">PUBLISHED CONTENT</span>
-                <h2>Post records</h2>
+                <h2>Post records ({postRows.length})</h2>
                 <p>
-                  Only records containing post-related fields are displayed
+                  Normalized posts with preview images, engagement counts, and direct links
                 </p>
+              </div>
+
+              <div className="panel-actions">
+                <div className="search-box">
+                  <Search size={16}/>
+                  <input
+                    value={search}
+                    onChange={event => setSearch(event.target.value)}
+                    placeholder="Search posts..."
+                  />
+                </div>
+
+                <button
+                  className="icon-button"
+                  onClick={() => downloadCSV(postRows, 'windsor-posts.csv')}
+                  disabled={!postRows.length}
+                  title="Export Posts CSV"
+                >
+                  <Download size={17}/>
+                </button>
               </div>
             </div>
 
-            {renderTable(postRows)}
+            {summary?.account_media_count &&
+              summary.account_media_count > postRows.length && (
+                <p className="honest-note">
+                  Instagram reports {summary.account_media_count} total published posts,
+                  but Windsor.ai currently synced {postRows.length} post(s) in its media endpoint.
+                </p>
+              )}
 
-            {!postRows.length && !loading && (
+            {loading ? (
+              <div className="empty-state">Fetching live Windsor data...</div>
+            ) : !postRows.length ? (
               <p className="honest-note">
                 Post-level records are not currently available in this API
                 response. No sample posts are being inserted.
               </p>
+            ) : (
+              <div className="posts-grid">
+                {postRows.map((post, idx) => {
+                  const proxyUrl = post.image_url
+                    ? `${API}/media-proxy?url=${encodeURIComponent(post.image_url)}`
+                    : null;
+
+                  return (
+                    <article className="post-card" key={post.id || idx}>
+                      {proxyUrl ? (
+                        <div className="post-thumb-wrap">
+                          <img
+                            className="post-thumb"
+                            src={proxyUrl}
+                            alt={post.text ? post.text.slice(0, 60) : 'Post media'}
+                            loading="lazy"
+                            onError={event => {
+                              event.currentTarget.style.display = 'none';
+                            }}
+                          />
+                        </div>
+                      ) : (
+                        <div className="post-thumb-fallback">
+                          <FileText size={24}/>
+                          <span>No preview image</span>
+                        </div>
+                      )}
+
+                      <div className="post-card-body">
+                        <div className="post-meta">
+                          <span className="post-badge">{post.media_type || 'post'}</span>
+                          <span>
+                            {post.created_at
+                              ? String(post.created_at).slice(0, 10)
+                              : 'Unknown date'}
+                          </span>
+                        </div>
+
+                        <p className="post-caption">
+                          {post.text || '(No caption / text)'}
+                        </p>
+
+                        <div className="post-id-line">
+                          ID: <code>{post.id || 'N/A'}</code>
+                        </div>
+
+                        <div className="post-stats">
+                          <span><Heart size={13}/> {formatNumber(post.likes ?? 0)}</span>
+                          <span><MessageCircle size={13}/> {formatNumber(post.comments ?? 0)}</span>
+                          <span><Share2 size={13}/> {formatNumber(post.shares ?? 0)}</span>
+                          <span>
+                            <Eye size={13}/> {formatNumber(post.impressions ?? post.reach)}
+                          </span>
+                        </div>
+
+                        {post.permalink && (
+                          <a
+                            className="text-button"
+                            href={post.permalink}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Open Post <ExternalLink size={13}/>
+                          </a>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
             )}
           </section>
         );
@@ -1024,10 +1241,30 @@ function App() {
             <div className="panel-heading">
               <div>
                 <span className="eyebrow">COMMUNITY ACTIVITY</span>
-                <h2>Comment records</h2>
+                <h2>Comment records ({commentRows.length})</h2>
                 <p>
                   Only actual comment text or author fields are shown
                 </p>
+              </div>
+
+              <div className="panel-actions">
+                <div className="search-box">
+                  <Search size={16}/>
+                  <input
+                    value={search}
+                    onChange={event => setSearch(event.target.value)}
+                    placeholder="Search comments..."
+                  />
+                </div>
+
+                <button
+                  className="icon-button"
+                  onClick={() => downloadCSV(commentRows, 'windsor-comments.csv')}
+                  disabled={!commentRows.length}
+                  title="Export Comments CSV"
+                >
+                  <Download size={17}/>
+                </button>
               </div>
             </div>
 
@@ -1056,23 +1293,51 @@ function App() {
               </div>
             </div>
 
-            <div className="report-card">
-              <FileText size={30}/>
-
-              <div>
-                <h3>Current API response</h3>
-                <p>
-                  {rows.length} actual records available for export
-                </p>
+            <div className="report-grid">
+              <div className="report-card">
+                <FileText size={30}/>
+                <div>
+                  <h3>All Live Records</h3>
+                  <p>{rows.length} total records returned by Windsor.ai</p>
+                </div>
+                <button
+                  className="primary-button"
+                  disabled={!rows.length}
+                  onClick={() => downloadCSV(rows, `${platform}-all-records.csv`)}
+                >
+                  <Download size={16}/> Export CSV
+                </button>
               </div>
 
-              <button
-                className="primary-button"
-                disabled={!rows.length}
-                onClick={() => downloadCSV(rows)}
-              >
-                <Download size={16}/> Export CSV
-              </button>
+              <div className="report-card">
+                <FileText size={30}/>
+                <div>
+                  <h3>Normalized Posts</h3>
+                  <p>{postRows.length} post record(s) with likes, comments & links</p>
+                </div>
+                <button
+                  className="secondary-button"
+                  disabled={!postRows.length}
+                  onClick={() => downloadCSV(postRows, `${platform}-posts.csv`)}
+                >
+                  <Download size={16}/> Export Posts
+                </button>
+              </div>
+
+              <div className="report-card">
+                <BarChart3 size={30}/>
+                <div>
+                  <h3>Daily Analytics</h3>
+                  <p>{filteredAnalyticsRows.length} daily analytics row(s)</p>
+                </div>
+                <button
+                  className="secondary-button"
+                  disabled={!filteredAnalyticsRows.length}
+                  onClick={() => downloadCSV(filteredAnalyticsRows, `${platform}-analytics.csv`)}
+                >
+                  <Download size={16}/> Export Analytics
+                </button>
+              </div>
             </div>
           </section>
         );
@@ -1742,7 +2007,8 @@ function App() {
                 ) {
                   loadManagementModule();
                 } else {
-                  loadAccounts();
+                  loadAccounts(true);
+                  loadData(true);
                 }
               }}
               disabled={accountLoading || moduleLoading}
@@ -1819,7 +2085,7 @@ function App() {
 
                 <select
                   value={platform}
-                  onChange={event => setPlatform(event.target.value)}
+                  onChange={event => selectPlatform(event.target.value)}
                 >
                   {platforms.map(item => (
                     <option value={item.id} key={item.id}>
@@ -1868,7 +2134,7 @@ function App() {
 
               <button
                 className="apply-button"
-                onClick={loadData}
+                onClick={() => loadData(true)}
                 disabled={loading}
               >
                 <Filter size={15}/>

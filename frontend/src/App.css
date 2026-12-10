@@ -1541,3 +1541,134 @@ tbody tr:hover {
     font-size: 9px;
   }
 }
+
+/* POST CARDS */
+
+.posts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.post-card {
+  border: 1px solid #e8edf4;
+  background: #fafbfe;
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.post-thumb-wrap,
+.post-thumb-fallback {
+  height: 170px;
+  background: #eef2f8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: #8491a6;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.post-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.post-card-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+}
+
+.post-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #8491a6;
+}
+
+.post-badge {
+  background: #eef2ff;
+  color: #4f46e5;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 9px;
+}
+
+.post-caption {
+  margin: 0;
+  font-size: 12px;
+  color: #263650;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.post-id-line {
+  font-size: 10px;
+  color: #7c8aa0;
+  overflow-wrap: anywhere;
+}
+
+.post-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid #edf0f5;
+  font-size: 11px;
+  color: #52637b;
+}
+
+.post-stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.overview-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.tab-pill {
+  border: 1px solid #dce3ee;
+  background: #f8fafd;
+  color: #4f6078;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.15s ease;
+}
+
+.tab-pill:hover {
+  border-color: #b9c5dc;
+  background: #eef3fa;
+}
+
+.tab-pill.active {
+  background: #5b50ec;
+  border-color: #5b50ec;
+  color: #ffffff;
+}
+
+.report-grid {
+  display: grid;
+  gap: 12px;
+}
