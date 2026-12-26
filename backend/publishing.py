@@ -2,6 +2,10 @@ import hmac
 import json
 import os
 import sqlite3
+import uuid
+from pathlib import Path
+from werkzeug.utils import secure_filename
+from flask import send_from_directory
 from datetime import datetime, timezone
 
 import requests
@@ -10,6 +14,10 @@ from flask import Blueprint, jsonify, request
 publishing_bp = Blueprint("publishing", __name__)
 DB_PATH = os.path.join(os.path.dirname(__file__), "control_system.db")
 REQUEST_TIMEOUT = 30
+UPLOAD_DIR = Path(__file__).resolve().parent / "uploads"
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+ALLOWED_UPLOADS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".mp4", ".mov"}
 
 # TikTok is intentionally excluded. Platforms without a configured, implemented
 # official-API adapter remain saveable as drafts but cannot be published.
@@ -171,6 +179,33 @@ PUBLISHERS = {
     "instagram": publish_instagram,
     "linkedin": publish_linkedin
 }
+
+
+
+@publishing_bp.post("/api/uploads")
+def upload_media():
+    """Store an image/video and return a URL usable by the composer."""
+    uploaded = request.files.get("file")
+    if not uploaded or not uploaded.filename:
+        return api_error("Choose an image or video file.")
+    safe_name = secure_filename(uploaded.filename)
+    suffix = Path(safe_name).suffix.lower()
+    if suffix not in ALLOWED_UPLOADS:
+        return api_error("Allowed formats: JPG, PNG, WEBP, GIF, MP4 and MOV.")
+    payload = uploaded.read(MAX_UPLOAD_BYTES + 1)
+    if not payload:
+        return api_error("The selected file is empty.")
+    if len(payload) > MAX_UPLOAD_BYTES:
+        return api_error("File is too large. Maximum upload size is 20 MB.")
+    filename = f"{uuid.uuid4().hex}{suffix}"
+    (UPLOAD_DIR / filename).write_bytes(payload)
+    media_url = request.host_url.rstrip("/") + f"/api/uploads/{filename}"
+    return jsonify({"success": True, "media_url": media_url, "filename": safe_name}), 201
+
+
+@publishing_bp.get("/api/uploads/<path:filename>")
+def uploaded_media(filename):
+    return send_from_directory(UPLOAD_DIR, filename, conditional=True)
 
 
 @publishing_bp.get("/api/posts")
