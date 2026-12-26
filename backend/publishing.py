@@ -247,8 +247,11 @@ def publish_post(post_id):
     if not row:
         return api_error("Post not found.", 404)
     post = row_to_post(row)
-    results = {}
+    # Never re-publish a platform that already succeeded on an earlier partial attempt.
+    results = dict(post.get("publish_results") or {})
     for platform in post["platforms"]:
+        if results.get(platform, {}).get("status") == "published":
+            continue
         publisher = PUBLISHERS.get(platform)
         if not publisher:
             results[platform] = {
