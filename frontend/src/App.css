@@ -1911,3 +1911,9 @@ tbody tr:hover {
   .composer-count-row { font-size:8px; }
   .media-upload-panel { padding:12px; }
 }
+
+.composer-library-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+@media (max-width:700px) {
+  .composer-library-actions { width:100%; }
+  .composer-library-actions button { flex:1; }
+}
