@@ -4,7 +4,7 @@ import {
   Upload, X, Eye, Hash, Video, FileImage, Link2, FileSpreadsheet
 } from 'lucide-react';
 
-const API = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:5000/api').replace(/\\/$/, '');
+const API = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:5000/api').replace(/\/$/, '');
 const CHANNELS = [
   ['facebook','Facebook'],['instagram','Instagram'],['linkedin','LinkedIn'],
   ['google_business','Google Business Profile'],['youtube','YouTube'],
@@ -27,7 +27,7 @@ export default function PostComposer() {
   const [mediaKind,setMediaKind] = useState('image');
   const bulkInputRef = useRef(null);
 
-  const hashtagCount = useMemo(() => (caption.match(/#[\\p{L}\\p{N}_]+/gu) || []).length, [caption]);
+  const hashtagCount = useMemo(() => (caption.match(/#[\p{L}\p{N}_]+/gu) || []).length, [caption]);
 
   async function loadPosts() {
     setBusy(true); setError('');
@@ -138,7 +138,7 @@ export default function PostComposer() {
   function edit(p) {
     setEditingId(p.id); setCaption(p.caption || '');
     setMediaUrl(p.media_url || ''); setPreviewUrl(p.media_url || '');
-    setMediaKind((p.media_url || '').match(/\\.(mp4|mov)(\\?|$)/i) ? 'video' : 'image');
+    setMediaKind((p.media_url || '').match(/\.(mp4|mov)(\?|$)/i) ? 'video' : 'image');
     setSelected(p.platforms || []);
     window.scrollTo({top:0,behavior:'smooth'});
   }
@@ -177,7 +177,7 @@ export default function PostComposer() {
               <small>JPG, PNG, WEBP, GIF, MP4 or MOV · up to 20 MB</small>
             </label>
             <label className="media-url-label"><span><Link2 size={14}/> Or use a public media URL</span>
-              <input value={mediaUrl} onChange={e=>{setMediaUrl(e.target.value);setPreviewUrl(e.target.value);setMediaKind((e.target.value||'').match(/\\.(mp4|mov)(\\?|$)/i)?'video':'image');}} placeholder="https://example.com/your-image.jpg" />
+              <input value={mediaUrl} onChange={e=>{setMediaUrl(e.target.value);setPreviewUrl(e.target.value);setMediaKind((e.target.value||'').match(/\.(mp4|mov)(\?|$)/i)?'video':'image');}} placeholder="https://example.com/your-image.jpg" />
             </label>
             {previewUrl && <div className="composer-preview">
               <div className="composer-preview-top"><span><Eye size={14}/> Media preview</span>
