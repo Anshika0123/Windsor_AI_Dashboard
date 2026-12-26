@@ -1115,7 +1115,129 @@ function App() {
         );
 
       case 'Posts Management':
-        return <PostComposer />;
+        return (
+          <>
+            <PostComposer />
+            <section className="data-panel">
+            <div className="panel-heading">
+              <div>
+                <span className="eyebrow">PUBLISHED CONTENT</span>
+                <h2>Post records ({postRows.length})</h2>
+                <p>
+                  Normalized posts with preview images, engagement counts, and direct links
+                </p>
+              </div>
+
+              <div className="panel-actions">
+                <div className="search-box">
+                  <Search size={16}/>
+                  <input
+                    value={search}
+                    onChange={event => setSearch(event.target.value)}
+                    placeholder="Search posts..."
+                  />
+                </div>
+
+                <button
+                  className="icon-button"
+                  onClick={() => downloadCSV(postRows, 'windsor-posts.csv')}
+                  disabled={!postRows.length}
+                  title="Export Posts CSV"
+                >
+                  <Download size={17}/>
+                </button>
+              </div>
+            </div>
+
+            {summary?.account_media_count &&
+              summary.account_media_count > postRows.length && (
+                <p className="honest-note">
+                  Instagram reports {summary.account_media_count} total published posts,
+                  but Windsor.ai currently synced {postRows.length} post(s) in its media endpoint.
+                </p>
+              )}
+
+            {loading ? (
+              <div className="empty-state">Fetching live Windsor data...</div>
+            ) : !postRows.length ? (
+              <p className="honest-note">
+                Post-level records are not currently available in this API
+                response. No sample posts are being inserted.
+              </p>
+            ) : (
+              <div className="posts-grid">
+                {postRows.map((post, idx) => {
+                  const proxyUrl = post.image_url
+                    ? `${API}/media-proxy?url=${encodeURIComponent(post.image_url)}`
+                    : null;
+
+                  return (
+                    <article className="post-card" key={post.id || idx}>
+                      {proxyUrl ? (
+                        <div className="post-thumb-wrap">
+                          <img
+                            className="post-thumb"
+                            src={proxyUrl}
+                            alt={post.text ? post.text.slice(0, 60) : 'Post media'}
+                            loading="lazy"
+                            onError={event => {
+                              event.currentTarget.style.display = 'none';
+                            }}
+                          />
+                        </div>
+                      ) : (
+                        <div className="post-thumb-fallback">
+                          <FileText size={24}/>
+                          <span>No preview image</span>
+                        </div>
+                      )}
+
+                      <div className="post-card-body">
+                        <div className="post-meta">
+                          <span className="post-badge">{post.media_type || 'post'}</span>
+                          <span>
+                            {post.created_at
+                              ? String(post.created_at).slice(0, 10)
+                              : 'Unknown date'}
+                          </span>
+                        </div>
+
+                        <p className="post-caption">
+                          {post.text || '(No caption / text)'}
+                        </p>
+
+                        <div className="post-id-line">
+                          ID: <code>{post.id || 'N/A'}</code>
+                        </div>
+
+                        <div className="post-stats">
+                          <span><Heart size={13}/> {formatNumber(post.likes ?? 0)}</span>
+                          <span><MessageCircle size={13}/> {formatNumber(post.comments ?? 0)}</span>
+                          <span><Share2 size={13}/> {formatNumber(post.shares ?? 0)}</span>
+                          <span>
+                            <Eye size={13}/> {formatNumber(post.impressions ?? post.reach)}
+                          </span>
+                        </div>
+
+                        {post.permalink && (
+                          <a
+                            className="text-button"
+                            href={post.permalink}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Open Post <ExternalLink size={13}/>
+                          </a>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+          </>
+        );
 
       case 'Comments Management':
         return (
