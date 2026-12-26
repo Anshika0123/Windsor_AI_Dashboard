@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ImagePlus, Send, Save, Trash2, RefreshCw, AlertCircle,
-  Upload, X, Eye, Hash, Video, FileImage, Link2
+  Upload, X, Eye, Hash, Video, FileImage, Link2, FileSpreadsheet
 } from 'lucide-react';
 
 const API = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:5000/api').replace(/\\/$/, '');
@@ -25,6 +25,7 @@ export default function PostComposer() {
   const [publishKey,setPublishKey] = useState('');
   const [editingId,setEditingId] = useState(null);
   const [mediaKind,setMediaKind] = useState('image');
+  const bulkInputRef = useRef(null);
 
   const hashtagCount = useMemo(() => (caption.match(/#[\\p{L}\\p{N}_]+/gu) || []).length, [caption]);
 
@@ -88,6 +89,23 @@ export default function PostComposer() {
       setMessage(editingId ? 'Draft updated.' : 'Draft saved successfully.');
       reset(); await loadPosts();
     } catch(x) { setError(x.message); }
+    finally { setBusy(false); }
+  }
+
+  async function importBulk(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const r = await fetch(`${API}/posts/bulk`, {method:'POST',body:form});
+      const d = await r.json();
+      if (!r.ok || !d.success) throw new Error(d.error || 'Bulk import failed');
+      setMessage(`${d.created_count} draft post(s) imported from spreadsheet.`);
+      await loadPosts();
+    } catch(e) { setError(e.message); }
     finally { setBusy(false); }
   }
 
@@ -200,7 +218,7 @@ export default function PostComposer() {
         <div className="panel-heading"><div><span className="eyebrow">CONTENT LIBRARY</span>
           <h2>Drafts & publishing history ({posts.length})</h2>
           <p>Post status and platform responses from the backend.</p>
-        </div><button className="secondary-button" onClick={loadPosts} disabled={busy}><RefreshCw size={15}/> Refresh</button></div>
+        </div><div className="composer-library-actions"><input ref={bulkInputRef} type="file" accept=".xlsx,.csv" onChange={importBulk} hidden/><button className="secondary-button" onClick={()=>bulkInputRef.current?.click()} disabled={busy}><FileSpreadsheet size={15}/> Import Excel</button><button className="secondary-button" onClick={loadPosts} disabled={busy}><RefreshCw size={15}/> Refresh</button></div></div>
         {busy && <p>Loading saved content...</p>}
         {!busy && !posts.length && <p className="honest-note">No saved composer posts yet.</p>}
         <div className="composer-post-list">{posts.map(p=>
