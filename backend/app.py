@@ -14,6 +14,7 @@ import requests
 from flask import Flask, Response, jsonify, request
 from flask_cors import CORS
 from dotenv import load_dotenv
+from publishing import publishing_bp
 
 # --------------------------------------------------
 # CONFIGURATION
@@ -23,6 +24,7 @@ load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
 app = Flask(__name__)
 CORS(app)
+app.register_blueprint(publishing_bp)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("control-system")

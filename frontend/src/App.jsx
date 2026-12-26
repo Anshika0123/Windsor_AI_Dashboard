@@ -8,6 +8,7 @@ import {
   Filter, ArrowUpRight, Download
 } from 'lucide-react';
 import './App.css';
+import PostComposer from './PostComposer.jsx';
 
 const API = (
   import.meta.env.VITE_API_BASE_URL ||
@@ -1115,7 +1116,9 @@ function App() {
 
       case 'Posts Management':
         return (
-          <section className="data-panel">
+          <>
+            <PostComposer />
+            <section className="data-panel">
             <div className="panel-heading">
               <div>
                 <span className="eyebrow">PUBLISHED CONTENT</span>
@@ -1233,6 +1236,7 @@ function App() {
               </div>
             )}
           </section>
+          </>
         );
 
       case 'Comments Management':
