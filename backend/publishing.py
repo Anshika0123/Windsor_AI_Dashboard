@@ -150,7 +150,7 @@ def publish_linkedin(caption, media_url):
             "distribution": {
                 "feedDistribution": "MAIN_FEED",
                 "targetEntities": [],
-                "第三PartyDistributionChannels": []
+                "thirdPartyDistributionChannels": []
             },
             "lifecycleState": "PUBLISHED",
             "isReshareDisabledByAuthor": False
