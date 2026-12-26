@@ -1,5 +1,7 @@
 import hmac
 import json
+import csv
+from io import BytesIO, StringIO
 import os
 import sqlite3
 import uuid
@@ -206,6 +208,62 @@ def upload_media():
 @publishing_bp.get("/api/uploads/<path:filename>")
 def uploaded_media(filename):
     return send_from_directory(UPLOAD_DIR, filename, conditional=True)
+
+
+
+@publishing_bp.post("/api/posts/bulk")
+def bulk_create_posts():
+    uploaded = request.files.get("file")
+    if not uploaded or not uploaded.filename:
+        return api_error("Choose an .xlsx or .csv file.")
+    filename = secure_filename(uploaded.filename).lower()
+    payload = uploaded.read(5 * 1024 * 1024 + 1)
+    if len(payload) > 5 * 1024 * 1024:
+        return api_error("Bulk file must be 5 MB or smaller.")
+    try:
+        if filename.endswith(".xlsx"):
+            from openpyxl import load_workbook
+            workbook = load_workbook(BytesIO(payload), read_only=True, data_only=True)
+            sheet = workbook.active
+            values = sheet.iter_rows(values_only=True)
+            headers = [str(v or "").strip().lower() for v in next(values, ())]
+            records = [dict(zip(headers, row)) for row in values]
+            workbook.close()
+        elif filename.endswith(".csv"):
+            decoded = payload.decode("utf-8-sig")
+            records = list(csv.DictReader(StringIO(decoded)))
+        else:
+            return api_error("Only .xlsx and .csv files are supported.")
+    except Exception as exc:
+        return api_error(f"Could not read spreadsheet: {exc}")
+    if not records:
+        return api_error("The spreadsheet has no post rows.")
+    if len(records) > 250:
+        return api_error("Maximum 250 posts per bulk upload.")
+    now = utc_now()
+    created = []
+    with connection() as conn:
+        for index, record in enumerate(records, start=2):
+            caption = str(record.get("caption") or "").strip()
+            media_url = str(record.get("media_url") or record.get("image_url") or "").strip()
+            raw_platforms = record.get("platforms") or record.get("platform") or ""
+            platforms = raw_platforms if isinstance(raw_platforms, list) else [
+                part.strip().lower() for part in str(raw_platforms).replace(";", ",").split(",") if part.strip()
+            ]
+            platforms = list(dict.fromkeys(platforms))
+            if not caption and not media_url:
+                continue
+            if not platforms or any(p not in KNOWN_PLATFORMS for p in platforms):
+                return api_error(f"Row {index}: add valid comma-separated platform names.")
+            cur = conn.execute(
+                """INSERT INTO social_posts
+                   (caption, media_url, platforms, status, publish_results, created_at, updated_at)
+                   VALUES (?, ?, ?, 'draft', '{}', ?, ?)""",
+                (caption, media_url, json.dumps(platforms), now, now)
+            )
+            row = conn.execute("SELECT * FROM social_posts WHERE id=?", (cur.lastrowid,)).fetchone()
+            created.append(row_to_post(row))
+    return jsonify({"success": True, "created_count": len(created), "posts": created}), 201
 
 
 @publishing_bp.get("/api/posts")
