@@ -240,21 +240,26 @@ def bulk_create_posts():
         return api_error("The spreadsheet has no post rows.")
     if len(records) > 250:
         return api_error("Maximum 250 posts per bulk upload.")
+    validated = []
+    for index, record in enumerate(records, start=2):
+        caption = str(record.get("caption") or "").strip()
+        media_url = str(record.get("media_url") or record.get("image_url") or "").strip()
+        raw_platforms = record.get("platforms") or record.get("platform") or ""
+        platforms = raw_platforms if isinstance(raw_platforms, list) else [
+            part.strip().lower() for part in str(raw_platforms).replace(";", ",").split(",") if part.strip()
+        ]
+        platforms = list(dict.fromkeys(platforms))
+        if not caption and not media_url:
+            continue
+        if not platforms or any(p not in KNOWN_PLATFORMS for p in platforms):
+            return api_error(f"Row {index}: add valid comma-separated platform names.")
+        validated.append((caption, media_url, platforms))
+    if not validated:
+        return api_error("No valid post rows found in the spreadsheet.")
     now = utc_now()
     created = []
     with connection() as conn:
-        for index, record in enumerate(records, start=2):
-            caption = str(record.get("caption") or "").strip()
-            media_url = str(record.get("media_url") or record.get("image_url") or "").strip()
-            raw_platforms = record.get("platforms") or record.get("platform") or ""
-            platforms = raw_platforms if isinstance(raw_platforms, list) else [
-                part.strip().lower() for part in str(raw_platforms).replace(";", ",").split(",") if part.strip()
-            ]
-            platforms = list(dict.fromkeys(platforms))
-            if not caption and not media_url:
-                continue
-            if not platforms or any(p not in KNOWN_PLATFORMS for p in platforms):
-                return api_error(f"Row {index}: add valid comma-separated platform names.")
+        for caption, media_url, platforms in validated:
             cur = conn.execute(
                 """INSERT INTO social_posts
                    (caption, media_url, platforms, status, publish_results, created_at, updated_at)
